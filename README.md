@@ -112,3 +112,4 @@ Implement `ArchiveExtractor` and register a factory for its format ID in `Extrac
 - The TCP protocol has no authentication or encryption. Bind to loopback for local testing; otherwise use only a trusted network until transport security is added.
 - Progress of extraction is not shown
 - Server has no logging. **Planned:** Add a logger for the server which will log events at a specified logfole location.
+- **Planned:** Omit output directory and name the output directory with the same name as the archive name without extension
