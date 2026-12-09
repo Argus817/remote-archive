@@ -107,6 +107,7 @@ Implement `ArchiveExtractor` and register a factory for its format ID in `Extrac
 - RAR reading depends on LibArchive's RAR support; encrypted or otherwise unsupported RAR variants may fail extraction.
 - Directory entries are created without attempting to decompress their data. This avoids LibArchive errors on RAR entries marked as directories.
 - The server handles one client connection at a time.
+- Optimizations may be possible by running network, I/O operations, and decompression algorithms concurrently on the client.
 - Resumable extraction and user-triggered cancellation are not implemented.
 - The TCP protocol has no authentication or encryption. Bind to loopback for local testing; otherwise use only a trusted network until transport security is added.
 - Progress of extraction is not shown
