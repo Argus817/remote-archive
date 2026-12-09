@@ -15,15 +15,19 @@ Remote Archive is a C++20 client/server application. The client browses archives
 
 ## Architecture map
 
-- `src/server.cpp` — startup catalog setup, root-confined requests, and range serving.
+- `src/server.cpp` — command-line wrapper for the reusable server API.
+- `src/server_api.cpp` — startup catalog setup, root-confined requests, and range serving.
+- `includes/remote_archive/server.hpp` — server configuration and blocking server entry point.
 - `src/archive_catalog.cpp` — startup signature detection, catalog creation, and extension correction.
 - `includes/remote_archive/archive_catalog.hpp` — archive catalog API and record type.
-- `src/client.cpp` — archive listing, interactive selection, and extraction requests.
+- `src/client.cpp` — command-line wrapper for the reusable client API and interactive selection.
+- `src/client_api.cpp` — archive listing and remote extraction operations.
+- `includes/remote_archive/client.hpp` — client library function declarations.
 - `includes/remote_archive/network/protocol.hpp` — versioned list/extract and range wire protocol.
 - `includes/remote_archive/network/remote_archive_input.hpp` — seekable client input backed by server range requests.
 - `includes/remote_archive/extraction/` — extractor interface and registry.
 - `src/extraction/archive_extractors.cpp` — ZIP, 7z, RAR, TAR, gzip, and TAR.GZ handlers using LibArchive.
-- `tests/` — registry, format extraction, archive listing, and catalog tests.
+- `tests/` — registry, format extraction, archive listing, catalog, and client/server API integration tests.
 
 ## Dependencies and setup
 
@@ -55,7 +59,13 @@ cmake --build --preset ninja -j
 ctest --test-dir build --output-on-failure -j
 ```
 
-The executables are `build/remote_archive_server` and `build/remote_archive_client`.
+The executables are `build/remote_archive_server` and `build/remote_archive_client`. CMake also builds the linkable `remote_archive_server_lib` and `remote_archive_client_lib` targets.
+
+## Library API
+
+The public headers are `remote_archive/server.hpp` and `remote_archive/client.hpp`. The client library exposes `client::list_archives()` and `client::extract_archive()`. The server library exposes `server::run_server()`, configured with an archive root, listen address, port, and optional logging callback. `run_server()` blocks until its stop token is requested; an active client request is handled before it returns. Request errors are sent to the logging callback when provided, or propagated from `run_server()` otherwise.
+
+These APIs perform synchronous network and extraction work. GUI applications should call them from a worker thread and marshal results or log messages back to the UI thread. A GUI target in this CMake project can link directly to the library targets; an external project can include this project with `add_subdirectory()`.
 
 ## Run
 
