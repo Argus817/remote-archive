@@ -143,6 +143,17 @@ void create_archive(const std::filesystem::path& path, const std::string& format
     if (!entry) {
         throw std::runtime_error("Could not allocate test archive entry");
     }
+    if (format == "tar" || format == "tar.gz") {
+        archive_entry_set_pathname(entry.get(), "empty-directory");
+        archive_entry_set_filetype(entry.get(), AE_IFDIR);
+        archive_entry_set_perm(entry.get(), 0755);
+        archive_entry_set_size(entry.get(), 0);
+        require_success(writer.get(), archive_write_header(writer.get(), entry.get()),
+                        "Could not write test directory header");
+        require_success(writer.get(), archive_write_finish_entry(writer.get()),
+                        "Could not finish test directory entry");
+    }
+
     archive_entry_set_pathname(entry.get(), "payload.txt");
     archive_entry_set_filetype(entry.get(), AE_IFREG);
     archive_entry_set_perm(entry.get(), 0644);
@@ -185,6 +196,10 @@ void verify_extraction(
         std::istreambuf_iterator<char>());
     if (contents != "hello") {
         throw std::runtime_error("Extracted file contents did not match");
+    }
+    if ((format == "tar" || format == "tar.gz") &&
+        !std::filesystem::is_directory(destination / "empty-directory")) {
+        throw std::runtime_error("Expected extracted directory was not created");
     }
 }
 

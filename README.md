@@ -35,6 +35,18 @@ On Arch Linux:
 sudo pacman -S base-devel cmake ninja boost libarchive
 ```
 
+On Debian or Ubuntu:
+
+```bash
+sudo apt install build-essential cmake ninja-build libboost-system-dev libarchive-dev
+```
+
+On Fedora:
+
+```bash
+sudo dnf install gcc-c++ cmake ninja-build boost-devel libarchive-devel
+```
+
 Configure, build, and test from the project root:
 
 ```bash
@@ -93,6 +105,7 @@ Implement `ArchiveExtractor` and register a factory for its format ID in `Extrac
 - The startup catalog is a snapshot. Files added while the server is running appear after restart. **Planned:** Update snapshot everytime list is asked by a client.
 - Direct client requests still require a format ID; interactive selection uses the detected type.
 - RAR reading depends on LibArchive's RAR support; encrypted or otherwise unsupported RAR variants may fail extraction.
+- Directory entries are created without attempting to decompress their data. This avoids LibArchive errors on RAR entries marked as directories.
 - The server handles one client connection at a time.
 - Resumable extraction and user-triggered cancellation are not implemented.
 - The TCP protocol has no authentication or encryption. Bind to loopback for local testing; otherwise use only a trusted network until transport security is added.

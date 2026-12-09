@@ -287,6 +287,18 @@ public:
                 archive_write_header(writer.get(), entry),
                 "Could not create extracted entry");
 
+            if (entry_type == AE_IFDIR) {
+                require_archive_success(
+                    reader.get(),
+                    archive_read_data_skip(reader.get()),
+                    "Could not skip archive directory data");
+                require_archive_success(
+                    writer.get(),
+                    archive_write_finish_entry(writer.get()),
+                    "Could not finish extracted directory");
+                continue;
+            }
+
             const void* block = nullptr;
             size_t block_size = 0;
             la_int64_t block_offset = 0;
