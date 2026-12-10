@@ -48,6 +48,7 @@ int main() {
     try {
         write_signature(root / "wrong.ZIP", {0x1f, 0x8b, 0x08, 0x00});
         write_signature(root / "standalone.TAR.GZ", {0x1f, 0x8b, 0x08, 0x00});
+        write_signature(root / "misleading.tgz", {0x1f, 0x8b, 0x08});
         write_signature(root / "collision.bin", {'P', 'K', 0x03, 0x04});
         write_signature(
             root / "collision.zip",
@@ -73,17 +74,19 @@ int main() {
             remote_archive::catalog::scan_and_repair_archive_root(root);
         if (!has_archive(archives, "wrong.gz", "gzip") ||
             !has_archive(archives, "standalone.gz", "gzip") ||
+            !has_archive(archives, "misleading.gz", "gzip") ||
             !has_archive(archives, "collision_1.zip", "zip") ||
             !has_archive(archives, "collision.7z", "7z") ||
             !has_archive(archives, "rar4.rar", "rar") ||
             !has_archive(archives, "rar5.rar", "rar") ||
             !has_archive(archives, "tar.tar", "tar") ||
             !has_archive(archives, "valid.GZIP", "gzip") ||
-            archives.size() != 8) {
+            archives.size() != 9) {
             throw std::runtime_error("Signature catalog or extension repair failed");
         }
         if (std::filesystem::exists(root / "wrong.ZIP") ||
             std::filesystem::exists(root / "standalone.TAR.GZ") ||
+        std::filesystem::exists(root / "misleading.tgz") ||
             std::filesystem::exists(root / "collision.bin") ||
             std::filesystem::exists(root / "rar4.data") ||
             std::filesystem::exists(root / "rar5.data") ||
