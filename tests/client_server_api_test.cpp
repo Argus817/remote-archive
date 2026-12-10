@@ -189,6 +189,18 @@ int main() {
             std::rethrow_exception(server_error);
         }
 
+        bool connection_error_reported = false;
+        try {
+            (void)remote_archive::client::list_archives("127.0.0.1", "0");
+        } catch (const remote_archive::client::ConnectionError& error) {
+            connection_error_reported =
+                std::string(error.what()).find("offline or unreachable") !=
+                std::string::npos;
+        }
+        if (!connection_error_reported) {
+            throw std::runtime_error("Client did not report a server connection failure");
+        }
+
         std::filesystem::remove_all(root);
     } catch (...) {
         stop_source.request_stop();

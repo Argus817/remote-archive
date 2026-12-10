@@ -5,10 +5,16 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
 namespace remote_archive::client {
+
+class ConnectionError : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
 
 std::vector<catalog::ArchiveRecord> list_archives(
     const std::string& host,

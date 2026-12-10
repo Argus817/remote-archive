@@ -4,6 +4,8 @@
 #include "remote_archive/network/protocol.hpp"
 #include "remote_archive/network/remote_archive_input.hpp"
 
+#include <boost/system/system_error.hpp>
+
 #include <filesystem>
 #include <stdexcept>
 #include <string>
@@ -46,10 +48,16 @@ network::TcpSocket connect_to_server(
     boost::asio::io_context& context,
     const std::string& host,
     const std::string& port) {
-    boost::asio::ip::tcp::resolver resolver(context);
-    network::TcpSocket socket(context);
-    boost::asio::connect(socket, resolver.resolve(host, port));
-    return socket;
+    try {
+        boost::asio::ip::tcp::resolver resolver(context);
+        network::TcpSocket socket(context);
+        boost::asio::connect(socket, resolver.resolve(host, port));
+        return socket;
+    } catch (const boost::system::system_error& error) {
+        throw ConnectionError(
+            "Could not connect to the server; it may be offline or unreachable: " +
+            std::string(error.what()));
+    }
 }
 
 }

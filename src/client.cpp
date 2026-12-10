@@ -100,6 +100,9 @@ int main(int argc, char* argv[]) {
     try {
         run_client(argc, argv);
         return 0;
+    } catch (const remote_archive::client::ConnectionError& error) {
+        std::cerr << "Connection error: " << error.what() << '\n';
+        return 1;
     } catch (const std::exception& error) {
         std::cerr << "Client error: " << error.what() << '\n';
         return 1;

@@ -63,7 +63,7 @@ The executables are `build/remote_archive_server` and `build/remote_archive_clie
 
 ## Library API
 
-The public headers are `remote_archive/server.hpp` and `remote_archive/client.hpp`. The client library exposes `client::list_archives()` and `client::extract_archive()`. The server library exposes `server::run_server()`, configured with an archive root, listen address, port, and optional logging callback. `run_server()` blocks until its stop token is requested; an active client request is handled before it returns. Request errors are sent to the logging callback when provided, or propagated from `run_server()` otherwise.
+The public headers are `remote_archive/server.hpp` and `remote_archive/client.hpp`. The client library exposes `client::list_archives()` and `client::extract_archive()`. Client connection failures throw `client::ConnectionError`, which GUI callers can catch and report separately. The server library exposes `server::run_server()`, configured with an archive root, listen address, port, and optional logging callback. `run_server()` blocks until its stop token is requested; an active client request is handled before it returns. Request errors are sent to the logging callback when provided, or propagated from `run_server()` otherwise.
 
 These APIs perform synchronous network and extraction work. GUI applications should call them from a worker thread and marshal results or log messages back to the UI thread. A GUI target in this CMake project can link directly to the library targets; an external project can include this project with `add_subdirectory()`.
 
