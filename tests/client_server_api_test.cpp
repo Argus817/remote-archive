@@ -96,6 +96,9 @@ int main() {
     const auto root =
         std::filesystem::current_path() /
         ("remote_archive_api_test_" + std::to_string(suffix));
+    const auto archive_name = "listed-" + std::to_string(suffix) + ".zip";
+    const auto default_destination =
+        std::filesystem::current_path() / std::filesystem::path(archive_name).stem();
     std::filesystem::create_directories(root);
 
     std::stop_source stop_source;
@@ -105,7 +108,7 @@ int main() {
     std::thread server_thread;
 
     try {
-        create_zip(root / "listed.zip");
+        create_zip(root / archive_name);
         const auto port = find_available_port();
         bool startup_reported = false;
         remote_archive::server::ServerConfig config{
@@ -136,13 +139,13 @@ int main() {
             remote_archive::client::list_archives("127.0.0.1", std::to_string(port));
         if (archives.size() != 1 ||
             archives.front().format_id != "zip" ||
-            archives.front().archive_path != "listed.zip") {
+            archives.front().archive_path != archive_name) {
             throw std::runtime_error("Client library received an unexpected listing");
         }
 
         const auto destination = root / "output";
         remote_archive::client::extract_archive(
-            "127.0.0.1", std::to_string(port), "zip", "listed.zip", destination);
+            "127.0.0.1", std::to_string(port), "zip", archive_name, destination);
         std::ifstream extracted(destination / "payload.txt", std::ios::binary);
         const std::string extracted_contents{
             std::istreambuf_iterator<char>(extracted),
@@ -151,6 +154,35 @@ int main() {
             throw std::runtime_error("Client library did not extract the archive");
         }
 
+        std::uint64_t reported_bytes = 0;
+        std::uint64_t reported_total_bytes = 0;
+        std::string reported_entry;
+        const auto returned_bytes = remote_archive::client::extract_archive(
+            "127.0.0.1",
+            std::to_string(port),
+            "zip",
+            archive_name,
+            {},
+            [&](const remote_archive::extraction::ExtractionProgress& progress) {
+                reported_bytes = progress.bytes_extracted;
+                reported_total_bytes = progress.total_bytes;
+                reported_entry = progress.entry_name;
+            });
+        std::ifstream default_extracted(
+            default_destination / "payload.txt", std::ios::binary);
+        const std::string default_contents{
+            std::istreambuf_iterator<char>(default_extracted),
+            std::istreambuf_iterator<char>()};
+        if (default_contents != "api payload" ||
+            reported_bytes != std::string_view("api payload").size() ||
+            reported_total_bytes != std::string_view("api payload").size() ||
+            returned_bytes != std::string_view("api payload").size() ||
+            reported_entry != "payload.txt") {
+            throw std::runtime_error(
+                "Default output directory, byte totals, or extraction progress was incorrect");
+        }
+
+        std::filesystem::remove_all(default_destination);
         stop_source.request_stop();
         server_thread.join();
         if (server_error) {
@@ -163,6 +195,7 @@ int main() {
         if (server_thread.joinable()) {
             server_thread.join();
         }
+        std::filesystem::remove_all(default_destination);
         std::filesystem::remove_all(root);
         throw;
     }

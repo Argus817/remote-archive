@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <span>
 #include <stop_token>
 #include <string_view>
@@ -31,7 +32,16 @@ enum class ExtractionStatus {
 
 struct ExtractionResult {
     ExtractionStatus status;
+    std::uint64_t bytes_extracted = 0;
 };
+
+struct ExtractionProgress {
+    std::uint64_t bytes_extracted;
+    std::uint64_t total_bytes;
+    std::string_view entry_name;
+};
+
+using ExtractionProgressCallback = std::function<void(const ExtractionProgress&)>;
 
 class ArchiveExtractor {
 public:
@@ -42,6 +52,17 @@ public:
         const std::filesystem::path& destination_directory,
         std::string_view archive_name,
         std::stop_token cancellation) = 0;
+
+    virtual ExtractionResult extract(
+        ArchiveInput& archive_input,
+        const std::filesystem::path& destination_directory,
+        std::string_view archive_name,
+        std::stop_token cancellation,
+        const ExtractionProgressCallback& progress) {
+        (void)progress;
+        return extract(
+            archive_input, destination_directory, archive_name, cancellation);
+    }
 };
 
 }

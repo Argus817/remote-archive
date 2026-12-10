@@ -20,6 +20,26 @@ void print_archives(
     }
 }
 
+void extract_and_report(
+    const std::string& host,
+    const std::string& port,
+    const std::string& format,
+    const std::filesystem::path& archive_path,
+    const std::filesystem::path& destination) {
+    remote_archive::client::extract_archive(
+        host,
+        port,
+        format,
+        archive_path,
+        destination,
+        [](const remote_archive::extraction::ExtractionProgress& progress) {
+            std::cout << "\rExtracted " << progress.bytes_extracted << " / "
+                      << progress.total_bytes << " bytes - "
+                      << progress.entry_name << std::flush;
+        });
+    std::cout << "\nExtraction completed\n";
+}
+
 void select_archive(
     const std::string& host,
     const std::string& port,
@@ -37,16 +57,15 @@ void select_archive(
     }
 
     const auto& archive = archives[selection - 1];
-    remote_archive::client::extract_archive(
+    extract_and_report(
         host, port, archive.format_id, archive.archive_path, destination);
-    std::cout << "Extraction completed\n";
 }
 
 void run_client(int argc, char* argv[]) {
     if (argc < 4) {
         throw std::invalid_argument(
             "Usage: remote_archive_client <host> <port> list | "
-            "select <destination> | <format> <archive-path> <destination>");
+            "select [destination] | <format> <archive-path> [destination]");
     }
 
     const std::string host(argv[1]);
@@ -57,18 +76,22 @@ void run_client(int argc, char* argv[]) {
         print_archives(remote_archive::client::list_archives(host, port));
         return;
     }
-    if (command == "select" && argc == 5) {
-        select_archive(host, port, argv[4]);
+    if (command == "select" && (argc == 4 || argc == 5)) {
+        select_archive(host, port, argc == 5 ? argv[4] : std::filesystem::path{});
         return;
     }
-    if (argc == 6) {
-        remote_archive::client::extract_archive(host, port, command, argv[4], argv[5]);
-        std::cout << "Extraction completed\n";
+    if (argc == 5 || argc == 6) {
+        extract_and_report(
+            host,
+            port,
+            command,
+            argv[4],
+            argc == 6 ? std::filesystem::path(argv[5]) : std::filesystem::path{});
         return;
     }
     throw std::invalid_argument(
         "Usage: remote_archive_client <host> <port> list | "
-        "select <destination> | <format> <archive-path> <destination>");
+        "select [destination] | <format> <archive-path> [destination]");
 }
 
 }

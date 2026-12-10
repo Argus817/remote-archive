@@ -87,21 +87,21 @@ In another terminal, list archives:
 Prompt for an archive selection and extract it:
 
 ```bash
-./build/remote_archive_client 127.0.0.1 9000 select ./extracted
+./build/remote_archive_client 127.0.0.1 9000 select
 ```
 
 Or request a known archive directly:
 
 ```bash
-./build/remote_archive_client 127.0.0.1 9000 zip manuals/guide.zip ./extracted
-./build/remote_archive_client 127.0.0.1 9000 7z backups/full.7z ./extracted
-./build/remote_archive_client 127.0.0.1 9000 rar backups/old.rar ./extracted
-./build/remote_archive_client 127.0.0.1 9000 tar source/project.tar ./extracted
-./build/remote_archive_client 127.0.0.1 9000 tar.gz source/project.tar.gz ./extracted
-./build/remote_archive_client 127.0.0.1 9000 gzip logs/service.log.gz ./extracted
+./build/remote_archive_client 127.0.0.1 9000 zip manuals/guide.zip
+./build/remote_archive_client 127.0.0.1 9000 7z backups/full.7z
+./build/remote_archive_client 127.0.0.1 9000 rar backups/old.rar
+./build/remote_archive_client 127.0.0.1 9000 tar source/project.tar
+./build/remote_archive_client 127.0.0.1 9000 tar.gz source/project.tar.gz
+./build/remote_archive_client 127.0.0.1 9000 gzip logs/service.log.gz
 ```
 
-Direct client arguments: `<host> <port> <format> <archive-path> <destination-directory>`. The archive path is relative to the server root. Standalone gzip writes one file, removing `.gz` or `.gzip` from its name. TAR and TAR.GZ extract their contained entries; `.tgz` is also recognized as TAR.GZ.
+The optional destination directory can also be supplied to `select` or a direct request. When omitted, extraction creates a directory in the current working directory named after the archive without its extension (`project` for `project.tar.gz`). Before extraction, the archive is scanned to calculate its total uncompressed size. The client then displays extracted bytes out of that total and the current entry while extraction runs. The library progress callback provides both byte counts, and `client::extract_archive()` returns the final extracted byte count. Direct client arguments: `<host> <port> <format> <archive-path> [destination-directory]`. The archive path is relative to the server root. Standalone gzip writes one file, removing `.gz` or `.gzip` from its name. TAR and TAR.GZ extract their contained entries; `.tgz` is also recognized as TAR.GZ.
 
 ## Extending formats
 
@@ -120,6 +120,4 @@ Implement `ArchiveExtractor` and register a factory for its format ID in `Extrac
 - Optimizations may be possible by running network, I/O operations, and decompression algorithms concurrently on the client.
 - Resumable extraction and user-triggered cancellation are not implemented.
 - The TCP protocol has no authentication or encryption. Bind to loopback for local testing; otherwise use only a trusted network until transport security is added.
-- Progress of extraction is not shown
 - Server has no logging. **Planned:** Add a logger for the server which will log events at a specified logfole location.
-- **Planned:** Omit output directory and name the output directory with the same name as the archive name without extension

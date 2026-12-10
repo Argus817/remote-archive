@@ -181,10 +181,18 @@ void verify_extraction(
 
     FileArchiveInput input(archive_path);
     auto extractor = registry.create(format);
+    std::uint64_t reported_total_bytes = 0;
     const auto result = extractor->extract(
-        input, destination, archive_filename, std::stop_token{});
-    if (result.status != remote_archive::extraction::ExtractionStatus::completed) {
-        throw std::runtime_error("Test extraction did not complete");
+        input,
+        destination,
+        archive_filename,
+        std::stop_token{},
+        [&](const remote_archive::extraction::ExtractionProgress& progress) {
+            reported_total_bytes = progress.total_bytes;
+        });
+    if (result.status != remote_archive::extraction::ExtractionStatus::completed ||
+        result.bytes_extracted != 5 || reported_total_bytes != 5) {
+        throw std::runtime_error("Test extraction byte totals were incorrect");
     }
 
     std::ifstream output(destination / expected_relative_path, std::ios::binary);

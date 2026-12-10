@@ -7,7 +7,9 @@
 #include <cerrno>
 #include <cstdio>
 #include <filesystem>
+#include <limits>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -128,6 +130,120 @@ void require_archive_success(archive* value, int result, std::string_view operat
     }
 }
 
+void add_byte_count(std::uint64_t& total, std::uint64_t count) {
+    if (count > std::numeric_limits<std::uint64_t>::max() - total) {
+        throw std::overflow_error("Extracted byte count exceeds supported range");
+    }
+    total += count;
+}
+
+void verify_archive_kind(archive* reader, ArchiveKind kind);
+
+ArchiveReadPtr open_archive_reader(StreamContext& context) {
+    ArchiveReadPtr reader(archive_read_new());
+    if (!reader) {
+        throw std::runtime_error("Could not allocate libarchive reader");
+    }
+
+    require_archive_success(reader.get(), archive_read_support_filter_all(reader.get()),
+                            "Could not enable archive filters");
+    require_archive_success(reader.get(), archive_read_support_format_zip(reader.get()),
+                            "Could not enable ZIP support");
+    require_archive_success(
+        reader.get(),
+        archive_read_support_format_zip_streamable(reader.get()),
+        "Could not enable streamable ZIP support");
+    require_archive_success(reader.get(), archive_read_support_format_7zip(reader.get()),
+                            "Could not enable 7z support");
+    require_archive_success(reader.get(), archive_read_support_format_rar(reader.get()),
+                            "Could not enable RAR support");
+    require_archive_success(reader.get(), archive_read_support_format_rar5(reader.get()),
+                            "Could not enable RAR5 support");
+    require_archive_success(reader.get(), archive_read_support_format_tar(reader.get()),
+                            "Could not enable TAR support");
+    require_archive_success(reader.get(), archive_read_support_format_raw(reader.get()),
+                            "Could not enable raw-stream support");
+
+    require_archive_success(
+        reader.get(),
+        archive_read_set_seek_callback(reader.get(), seek_stream),
+        "Could not enable archive seeking");
+    require_archive_success(
+        reader.get(),
+        archive_read_open(reader.get(), &context, open_stream, read_stream, close_stream),
+        "Could not open archive stream");
+    return reader;
+}
+
+std::optional<std::uint64_t> measure_archive_output(
+    ArchiveInput& archive_input,
+    StreamContext& context,
+    ArchiveKind kind) {
+    archive_input.seek(0, SeekOrigin::begin);
+    auto reader = open_archive_reader(context);
+    std::uint64_t total_bytes = 0;
+    bool format_verified = false;
+    archive_entry* entry = nullptr;
+    int header_status = ARCHIVE_OK;
+    while ((header_status = archive_read_next_header(reader.get(), &entry)) == ARCHIVE_OK) {
+        if (context.cancellation.stop_requested()) {
+            return std::nullopt;
+        }
+        if (!format_verified) {
+            verify_archive_kind(reader.get(), kind);
+            format_verified = true;
+        }
+
+        const auto entry_type = archive_entry_filetype(entry);
+        if ((entry_type != AE_IFREG && entry_type != AE_IFDIR) ||
+            archive_entry_hardlink(entry) != nullptr) {
+            throw std::runtime_error("Archive contains an unsupported link or special file");
+        }
+
+        if (entry_type == AE_IFDIR) {
+            require_archive_success(
+                reader.get(),
+                archive_read_data_skip(reader.get()),
+                "Could not skip archive directory data");
+        } else if (archive_entry_size_is_set(entry) != 0) {
+            const auto entry_size = archive_entry_size(entry);
+            if (entry_size < 0) {
+                throw std::runtime_error("Archive entry has an invalid size");
+            }
+            add_byte_count(total_bytes, static_cast<std::uint64_t>(entry_size));
+            require_archive_success(
+                reader.get(),
+                archive_read_data_skip(reader.get()),
+                "Could not scan archive entry");
+        } else {
+            const void* block = nullptr;
+            size_t block_size = 0;
+            la_int64_t block_offset = 0;
+            int data_status = ARCHIVE_OK;
+            while ((data_status = archive_read_data_block(
+                        reader.get(), &block, &block_size, &block_offset)) == ARCHIVE_OK) {
+                if (context.cancellation.stop_requested()) {
+                    return std::nullopt;
+                }
+                add_byte_count(total_bytes, static_cast<std::uint64_t>(block_size));
+            }
+            if (data_status != ARCHIVE_EOF) {
+                throw std::runtime_error(
+                    archive_error(reader.get(), "Could not scan archive entry"));
+            }
+        }
+    }
+
+    if (header_status != ARCHIVE_EOF) {
+        throw std::runtime_error(
+            archive_error(reader.get(), "Could not read archive headers"));
+    }
+    if (!format_verified) {
+        verify_archive_kind(reader.get(), kind);
+    }
+    return total_bytes;
+}
+
 std::string gzip_output_name(std::string_view archive_name) {
     const auto separator = archive_name.find_last_of("/\\");
     auto name = std::string(separator == std::string_view::npos
@@ -194,6 +310,16 @@ public:
         const std::filesystem::path& destination_directory,
         std::string_view archive_name,
         std::stop_token cancellation) override {
+        return extract(
+            archive_input, destination_directory, archive_name, cancellation, {});
+    }
+
+    ExtractionResult extract(
+        ArchiveInput& archive_input,
+        const std::filesystem::path& destination_directory,
+        std::string_view archive_name,
+        std::stop_token cancellation,
+        const ExtractionProgressCallback& progress) override {
         if (cancellation.stop_requested()) {
             return {ExtractionStatus::cancelled};
         }
@@ -201,39 +327,13 @@ public:
         std::filesystem::create_directories(destination_directory);
         const auto destination = std::filesystem::canonical(destination_directory);
 
-        ArchiveReadPtr reader(archive_read_new());
-        if (!reader) {
-            throw std::runtime_error("Could not allocate libarchive reader");
-        }
-
-        require_archive_success(reader.get(), archive_read_support_filter_all(reader.get()),
-                                "Could not enable archive filters");
-        require_archive_success(reader.get(), archive_read_support_format_zip(reader.get()),
-                                "Could not enable ZIP support");
-        require_archive_success(
-            reader.get(),
-            archive_read_support_format_zip_streamable(reader.get()),
-            "Could not enable streamable ZIP support");
-        require_archive_success(reader.get(), archive_read_support_format_7zip(reader.get()),
-                                "Could not enable 7z support");
-        require_archive_success(reader.get(), archive_read_support_format_rar(reader.get()),
-                                "Could not enable RAR support");
-        require_archive_success(reader.get(), archive_read_support_format_rar5(reader.get()),
-                                "Could not enable RAR5 support");
-        require_archive_success(reader.get(), archive_read_support_format_tar(reader.get()),
-                                "Could not enable TAR support");
-        require_archive_success(reader.get(), archive_read_support_format_raw(reader.get()),
-                                "Could not enable raw-stream support");
-
         StreamContext context{&archive_input, {}, cancellation};
-        require_archive_success(
-            reader.get(),
-            archive_read_set_seek_callback(reader.get(), seek_stream),
-            "Could not enable archive seeking");
-        require_archive_success(
-            reader.get(),
-            archive_read_open(reader.get(), &context, open_stream, read_stream, close_stream),
-            "Could not open archive stream");
+        const auto total_bytes = measure_archive_output(archive_input, context, kind_);
+        if (!total_bytes) {
+            return {ExtractionStatus::cancelled};
+        }
+        archive_input.seek(0, SeekOrigin::begin);
+        auto reader = open_archive_reader(context);
 
         ArchiveWritePtr writer(archive_write_disk_new());
         if (!writer) {
@@ -256,11 +356,12 @@ public:
             "Could not configure archive ownership lookup");
 
         bool format_verified = false;
+        std::uint64_t total_extracted_bytes = 0;
         archive_entry* entry = nullptr;
         int header_status = ARCHIVE_OK;
         while ((header_status = archive_read_next_header(reader.get(), &entry)) == ARCHIVE_OK) {
             if (cancellation.stop_requested()) {
-                return {ExtractionStatus::cancelled};
+                return {ExtractionStatus::cancelled, total_extracted_bytes};
             }
             if (!format_verified) {
                 verify_archive_kind(reader.get(), kind_);
@@ -272,13 +373,26 @@ public:
                 archive_entry_hardlink(entry) != nullptr) {
                 throw std::runtime_error("Archive contains an unsupported link or special file");
             }
+            const bool entry_size_is_known = archive_entry_size_is_set(entry) != 0;
+            const auto entry_size_signed = entry_size_is_known
+                                               ? archive_entry_size(entry)
+                                               : la_int64_t{0};
+            if (entry_size_signed < 0) {
+                throw std::runtime_error("Archive entry has an invalid size");
+            }
+            const auto entry_size = static_cast<std::uint64_t>(entry_size_signed);
+            std::uint64_t entry_bytes_extracted = 0;
 
             std::string output_path;
+            std::string progress_entry_name;
             if (kind_ == ArchiveKind::gzip) {
-                output_path = (destination / gzip_output_name(archive_name)).string();
+                progress_entry_name = gzip_output_name(archive_name);
+                output_path = (destination / progress_entry_name).string();
             } else {
                 const char* entry_name = archive_entry_pathname(entry);
-                output_path = (destination / safe_relative_path(entry_name)).string();
+                const auto relative_path = safe_relative_path(entry_name);
+                progress_entry_name = relative_path.generic_string();
+                output_path = (destination / relative_path).string();
             }
             archive_entry_set_pathname(entry, output_path.c_str());
 
@@ -286,6 +400,9 @@ public:
                 writer.get(),
                 archive_write_header(writer.get(), entry),
                 "Could not create extracted entry");
+            if (progress) {
+                progress({total_extracted_bytes, *total_bytes, progress_entry_name});
+            }
 
             if (entry_type == AE_IFDIR) {
                 require_archive_success(
@@ -306,15 +423,50 @@ public:
             while ((data_status = archive_read_data_block(
                         reader.get(), &block, &block_size, &block_offset)) == ARCHIVE_OK) {
                 if (cancellation.stop_requested()) {
-                    return {ExtractionStatus::cancelled};
+                    return {ExtractionStatus::cancelled, total_extracted_bytes};
                 }
                 require_archive_success(
                     writer.get(),
                     archive_write_data_block(writer.get(), block, block_size, block_offset),
                     "Could not write extracted data");
+                if (entry_size_is_known) {
+                    if (block_offset < 0) {
+                        throw std::runtime_error("Archive entry has an invalid data offset");
+                    }
+                    const auto block_start = static_cast<std::uint64_t>(block_offset);
+                    if (block_size > std::numeric_limits<std::uint64_t>::max() - block_start) {
+                        throw std::overflow_error("Archive entry size exceeds supported range");
+                    }
+                    const auto block_end =
+                        block_start + static_cast<std::uint64_t>(block_size);
+                    if (block_end > entry_size) {
+                        throw std::runtime_error("Archive entry data exceeds its declared size");
+                    }
+                    if (block_end > entry_bytes_extracted) {
+                        add_byte_count(
+                            total_extracted_bytes, block_end - entry_bytes_extracted);
+                        entry_bytes_extracted = block_end;
+                    }
+                } else {
+                    add_byte_count(
+                        total_extracted_bytes, static_cast<std::uint64_t>(block_size));
+                    add_byte_count(
+                        entry_bytes_extracted, static_cast<std::uint64_t>(block_size));
+                }
+                if (progress) {
+                    progress({total_extracted_bytes, *total_bytes, progress_entry_name});
+                }
             }
             if (data_status != ARCHIVE_EOF) {
                 throw std::runtime_error(archive_error(reader.get(), "Could not read archive data"));
+            }
+            if (entry_size_is_known && entry_bytes_extracted < entry_size) {
+                add_byte_count(
+                    total_extracted_bytes, entry_size - entry_bytes_extracted);
+                entry_bytes_extracted = entry_size;
+                if (progress) {
+                    progress({total_extracted_bytes, *total_bytes, progress_entry_name});
+                }
             }
             require_archive_success(
                 writer.get(),
@@ -331,7 +483,7 @@ public:
 
         require_archive_success(writer.get(), archive_write_close(writer.get()),
                                 "Could not close extracted files");
-        return {ExtractionStatus::completed};
+        return {ExtractionStatus::completed, total_extracted_bytes};
     }
 
 private:

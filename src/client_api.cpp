@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace remote_archive::client {
@@ -21,6 +22,24 @@ void validate_archive_path(const std::filesystem::path& archive_path) {
             throw std::invalid_argument("Archive path cannot contain traversal components");
         }
     }
+}
+
+std::filesystem::path default_destination(
+    const std::filesystem::path& archive_path,
+    std::string_view format) {
+    auto filename = archive_path.filename().string();
+    if (format == "tar.gz" && filename.ends_with(".tar.gz")) {
+        filename.resize(filename.size() - std::string_view(".tar.gz").size());
+    } else if (format == "tar.gz" && filename.ends_with(".tgz")) {
+        filename.resize(filename.size() - std::string_view(".tgz").size());
+    } else {
+        filename = archive_path.filename().stem().string();
+    }
+
+    if (filename.empty() || filename == "." || filename == "..") {
+        throw std::invalid_argument("Archive name does not produce a usable output directory");
+    }
+    return filename;
 }
 
 network::TcpSocket connect_to_server(
@@ -49,13 +68,16 @@ std::vector<catalog::ArchiveRecord> list_archives(
     return network::read_archive_listing(socket, response.payload_size);
 }
 
-void extract_archive(
+std::uint64_t extract_archive(
     const std::string& host,
     const std::string& port,
     const std::string& format,
     const std::filesystem::path& archive_path,
-    const std::filesystem::path& destination) {
+    const std::filesystem::path& destination,
+    const extraction::ExtractionProgressCallback& progress) {
     validate_archive_path(archive_path);
+    const auto output_directory =
+        destination.empty() ? default_destination(archive_path, format) : destination;
 
     extraction::ExtractorRegistry registry;
     extraction::register_builtin_extractors(registry);
@@ -80,12 +102,14 @@ void extract_archive(
     network::RemoteArchiveInput archive_input(socket, response.payload_size);
     const auto result = extractor->extract(
         archive_input,
-        destination,
+        output_directory,
         archive_path.filename().string(),
-        {});
+        {},
+        progress);
     if (result.status == extraction::ExtractionStatus::cancelled) {
         throw std::runtime_error("Extraction was cancelled");
     }
+    return result.bytes_extracted;
 }
 
 }
